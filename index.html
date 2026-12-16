@@ -104,7 +104,7 @@ button:hover { border-color: var(--accent); }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 #refresh { font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-a.btn {
+.btn {
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -112,8 +112,11 @@ a.btn {
   padding: 8px 14px;
   text-decoration: none;
 }
-a.btn:hover { border-color: var(--accent); }
-a.btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn:hover { border-color: var(--accent); }
+label.btn { cursor: pointer; }
+.file-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.file-hidden:focus-visible + label { outline: 3px solid var(--accent); outline-offset: 2px; }
+.btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 .picker {
   background: var(--surface);
@@ -223,6 +226,11 @@ footer a { color: var(--accent); }
 
   <section class="picker">
     <p class="map-msg" id="map-msg">לחץ על המפה כדי לבחור מיקום, או בחר מקום מהרשימה.</p>
+    <div class="actions">
+      <button id="locate" type="button">המיקום שלי (GPS)</button>
+      <input id="gpx" class="file-hidden" type="file" accept=".gpx,application/gpx+xml,text/xml">
+      <label class="btn" for="gpx">טען מסלול GPX</label>
+    </div>
     <div id="map" dir="ltr"></div>
     <div class="presets" id="presets" aria-label="מקומות מוכנים"></div>
   </section>
@@ -406,6 +414,62 @@ footer a { color: var(--accent); }
     if (map && recenter) map.setView([lat, lon], Math.max(map.getZoom(), 10));
     renderPlace();
     load();
+  }
+
+  var track = null;
+
+  function setMsg(text) { document.getElementById("map-msg").textContent = text; }
+
+  function locate() {
+    if (!navigator.geolocation) {
+      setMsg("הדפדפן הזה לא תומך באיתור מיקום. אפשר לבחור נקודה במפה.");
+      return;
+    }
+    setMsg("מאתר את המיקום שלך…");
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      choose(pos.coords.latitude, pos.coords.longitude, true);
+    }, function () {
+      setMsg("לא הצלחתי לקבל מיקום. אשר גישה למיקום בדפדפן ונסה שוב, או בחר נקודה במפה.");
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+
+  function gpxPoints(xmlText) {
+    var doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    var names = ["trkpt", "rtept", "wpt"], pts = [];
+    for (var n = 0; n < names.length && !pts.length; n++) {
+      var nodes = doc.getElementsByTagNameNS("*", names[n]);
+      for (var i = 0; i < nodes.length; i++) {
+        var lat = parseFloat(nodes[i].getAttribute("lat")), lon = parseFloat(nodes[i].getAttribute("lon"));
+        if (isFinite(lat) && isFinite(lon)) pts.push([lat, lon]);
+      }
+    }
+    return pts;
+  }
+
+  function loadGpx(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onerror = function () { setMsg("לא הצלחתי לקרוא את הקובץ."); };
+    reader.onload = function () {
+      var pts = gpxPoints(String(reader.result || ""));
+      if (!pts.length) {
+        setMsg("לא נמצאו נקודות בקובץ. ודא שזה קובץ GPX תקין.");
+        return;
+      }
+      var mid = pts[Math.floor(pts.length / 2)];
+      if (mid[0] < BOUNDS.south || mid[0] > BOUNDS.north || mid[1] < BOUNDS.west || mid[1] > BOUNDS.east) {
+        setMsg("המסלול בקובץ נמצא מחוץ לתחום המפה של ישראל.");
+        return;
+      }
+      if (map) {
+        if (track) map.removeLayer(track);
+        track = L.polyline(pts, { color: "#b5670a", weight: 4 }).addTo(map);
+        map.fitBounds(track.getBounds().pad(0.15));
+      }
+      choose(mid[0], mid[1], false);
+      setMsg("נטען מסלול עם " + pts.length + " נקודות. התחזית מוצגת לאמצע המסלול; לחץ על המפה כדי לבחור נקודה אחרת לאורכו.");
+    };
+    reader.readAsText(file);
   }
 
   function initMap() {
@@ -776,6 +840,8 @@ footer a { color: var(--accent); }
 
   el("refresh").addEventListener("click", load);
   el("share").addEventListener("click", share);
+  el("locate").addEventListener("click", locate);
+  el("gpx").addEventListener("change", function () { loadGpx(this.files && this.files[0]); this.value = ""; });
   renderPlace();
   initMap();
   load();
