@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תחזית שעתית בישראל</title>
+<meta name="claude:search" content="תחזית מזג אוויר שעתית לכל נקודה בישראל, נמשכת חי מ-Open-Meteo. לוחצים על מפת ישראל או בוחרים מקום מרשימה, בוחרים יום ורואים לכל שעה טמפרטורה, גשם, סיכוי לגשם ורוח, עם סיכום לשעות אחר הצהריים והערב. דף בעברית עם מפה, טבלה ופסי גשם.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Frank+Ruhl+Libre:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* פריסה: כותרת, מפה לבחירת מיקום עם רשימת מקומות, סיכום לשעות הערב, לשוניות ימים, טבלה שעתית עם פסי גשם */
+:root {
+  --bg: #eef0f4;
+  --surface: #ffffff;
+  --ink: #1c2233;
+  --muted: #5d6579;
+  --line: #d5d9e2;
+  --accent: #b5670a;
+  --accent-soft: #fbead0;
+  --rain: #2f6fb3;
+  --good: #1f7a4d;
+  --good-bg: #dff3e8;
+  --warn: #8a5a00;
+  --warn-bg: #fdefc8;
+  --bad: #a3271f;
+  --bad-bg: #fbe0dd;
+  --font-display: "Frank Ruhl Libre", "David", "Times New Roman", serif;
+  --font-body: "Assistant", "Segoe UI", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #12151f;
+    --surface: #1b2030;
+    --ink: #eceef5;
+    --muted: #9aa3b8;
+    --line: #2e3549;
+    --accent: #f0a93b;
+    --accent-soft: #3a2c12;
+    --rain: #6aa9e8;
+    --good: #6fd6a0;
+    --good-bg: #173426;
+    --warn: #f2c25a;
+    --warn-bg: #3a2f10;
+    --bad: #f08a80;
+    --bad-bg: #3d1a17;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #12151f;
+  --surface: #1b2030;
+  --ink: #eceef5;
+  --muted: #9aa3b8;
+  --line: #2e3549;
+  --accent: #f0a93b;
+  --accent-soft: #3a2c12;
+  --rain: #6aa9e8;
+  --good: #6fd6a0;
+  --good-bg: #173426;
+  --warn: #f2c25a;
+  --warn-bg: #3a2f10;
+  --bad: #f08a80;
+  --bad-bg: #3d1a17;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.wrap {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+h1 {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 1.15;
+  margin: 0;
+  text-wrap: balance;
+}
+.sub { color: var(--muted); margin: 4px 0 0; font-size: 0.95rem; }
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 14px;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#refresh { font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+a.btn {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 8px 14px;
+  text-decoration: none;
+}
+a.btn:hover { border-color: var(--accent); }
+a.btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.picker {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#map { height: 380px; border-radius: 8px; background: var(--line); }
+.map-msg { color: var(--muted); font-size: 0.9rem; margin: 0; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.presets button { padding: 4px 10px; font-size: 0.9rem; }
+.presets button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 700; }
+.summary {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.summary-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.summary-head h2 { margin: 0; font-size: 1.1rem; }
+.chip {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.chip.good { background: var(--good-bg); color: var(--good); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.bad  { background: var(--bad-bg);  color: var(--bad); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.tile .label { color: var(--muted); font-size: 0.85rem; }
+.tile .value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tile .value small { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.notes { margin: 0; padding-inline-start: 20px; color: var(--muted); font-size: 0.95rem; }
+.notes li + li { margin-top: 4px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
+.links a, .links span {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.95rem;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--bg);
+}
+.links a { color: var(--accent); font-weight: 600; }
+.links a:hover { border-color: var(--accent); }
+.links a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs button[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.table-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+table { border-collapse: collapse; width: 100%; min-width: 680px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 12px; text-align: start; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 0.85rem; color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+tbody tr:last-child td { border-bottom: 0; }
+tr.trek td { background: var(--accent-soft); }
+tr.now td:first-child { box-shadow: inset -4px 0 0 var(--accent); font-weight: 700; }
+.rain-cell { display: flex; align-items: center; gap: 8px; }
+.bar-track { width: 90px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; flex: none; }
+.bar { height: 100%; background: var(--rain); border-radius: 4px; }
+.legend { color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 16px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-inline-end: 6px; }
+.swatch.trek { background: var(--accent-soft); border: 1px solid var(--accent); }
+.swatch.rain { background: var(--rain); }
+.status { color: var(--muted); font-size: 0.9rem; }
+.error { background: var(--bad-bg); color: var(--bad); border-radius: 10px; padding: 12px 14px; }
+footer { color: var(--muted); font-size: 0.85rem; }
+footer a { color: var(--accent); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>תחזית שעתית בישראל</h1>
+      <p class="sub" id="place">ירושלים · 31.778°N 35.225°E</p>
+    </div>
+    <div class="actions">
+      <button id="share" type="button">שתף</button>
+      <a id="wa" class="btn" href="#" target="_blank" rel="noopener">שתף בוואטסאפ</a>
+      <button id="refresh" type="button">רענן תחזית</button>
+    </div>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <section class="picker">
+    <p class="map-msg" id="map-msg">לחץ על המפה כדי לבחור מיקום, או בחר מקום מהרשימה.</p>
+    <div id="map" dir="ltr"></div>
+    <div class="presets" id="presets" aria-label="מקומות מוכנים"></div>
+  </section>
+
+  <section class="summary" aria-live="polite">
+    <div class="summary-head">
+      <h2 id="sum-title">אחר הצהריים והערב, 14:00–21:00</h2>
+      <span id="verdict" class="chip warn">טוען…</span>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">גשם 14:00–21:00</div><div class="value" id="t-rain">–</div></div>
+      <div class="tile"><div class="label">סיכוי מרבי לגשם</div><div class="value" id="t-prob">–</div></div>
+      <div class="tile"><div class="label">רוח מרבית</div><div class="value" id="t-wind">–</div></div>
+      <div class="tile"><div class="label">טמפרטורה</div><div class="value" id="t-temp">–</div></div>
+      <div class="tile"><div class="label">גשם מחצות עד 14:00</div><div class="value" id="t-before">–</div></div>
+    </div>
+    <ul class="notes" id="notes"></ul>
+  </section>
+
+  <section class="summary" aria-live="polite">
+    <div class="summary-head">
+      <h2 id="flood-title">צפי שיטפונות</h2>
+      <span id="flood-chip" class="chip warn">טוען…</span>
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="label">גשם יומי בנקודה</div><div class="value" id="f-point">–</div></div>
+      <div class="tile"><div class="label">גשם יומי מרבי ברדיוס 20 ק"מ</div><div class="value" id="f-area">–</div></div>
+      <div class="tile"><div class="label">שיא גשם בשעה</div><div class="value" id="f-peak">–</div></div>
+      <div class="tile"><div class="label">ספיקת שיא בנחל (מודל)</div><div class="value" id="f-q">–</div></div>
+    </div>
+    <ul class="notes" id="flood-notes"></ul>
+    <div class="links">
+      <a href="https://www.parks.org.il/" target="_blank" rel="noopener">רט"ג: עדכוני מסלולים וסגירות</a>
+      <a href="https://ims.gov.il/he" target="_blank" rel="noopener">השירות המטאורולוגי: אזהרות</a>
+      <a href="https://ims.gov.il/he/RadarSatellite" target="_blank" rel="noopener">מכ"ם גשם חי</a>
+      <span>מוקד רט"ג ‎*3639</span>
+    </div>
+  </section>
+
+  <div class="tabs" id="tabs" role="tablist" aria-label="בחירת יום"></div>
+
+  <div class="table-box">
+    <table>
+      <thead>
+        <tr><th>שעה</th><th>מצב</th><th>טמפ׳</th><th>גשם</th><th>סיכוי</th><th>רוח</th><th>משבים</th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="7">טוען נתונים…</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="legend">
+    <span><span class="swatch trek"></span>אחר הצהריים והערב (14:00–21:00)</span>
+    <span><span class="swatch rain"></span>כמות גשם בשעה, סולם עד 5 מ"מ</span>
+  </div>
+
+  <p class="status" id="status"></p>
+
+  <footer>
+    הנתונים מ-<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>, מודל לנקודה אחת.
+    שיטפון בנחל תלוי גם בגשם במעלה הנחל, ולכן לפני ירידה לנחל יש לבדוק במוקד רט"ג ‎*3639.
+    המפה: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.
+  </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var PRESETS = [
+    { name: "ירושלים", lat: 31.778, lon: 35.225 },
+    { name: "תל אביב", lat: 32.085, lon: 34.782 },
+    { name: "חיפה", lat: 32.794, lon: 34.990 },
+    { name: "באר שבע", lat: 31.252, lon: 34.791 },
+    { name: "אילת", lat: 29.558, lon: 34.952 },
+    { name: "טבריה", lat: 32.796, lon: 35.531 },
+    { name: "צפת", lat: 32.965, lon: 35.496 },
+    { name: "קריית שמונה", lat: 33.208, lon: 35.570 },
+    { name: "קצרין", lat: 32.992, lon: 35.691 },
+    { name: "נצרת", lat: 32.700, lon: 35.297 },
+    { name: "נתניה", lat: 32.332, lon: 34.857 },
+    { name: "אשדוד", lat: 31.804, lon: 34.655 },
+    { name: "אשקלון", lat: 31.669, lon: 34.571 },
+    { name: "עין גדי", lat: 31.461, lon: 35.389 },
+    { name: "ערד", lat: 31.259, lon: 35.213 },
+    { name: "מצפה רמון", lat: 30.610, lon: 34.801 }
+  ];
+  var BOUNDS = { south: 29.3, north: 33.5, west: 34.0, east: 36.0 };
+  var place = { lat: PRESETS[0].lat, lon: PRESETS[0].lon };
+
+  // קישור משותף נושא את המיקום אחרי #, למשל #31.705,35.331
+  (function readHash() {
+    var m = /^#(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(location.hash || "");
+    if (!m) return;
+    var lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+    if (lat >= BOUNDS.south && lat <= BOUNDS.north && lon >= BOUNDS.west && lon <= BOUNDS.east) {
+      place = { lat: lat, lon: lon };
+    }
+  })();
+
+  function shareUrl() {
+    return location.href.split("#")[0] + "#" + place.lat.toFixed(3) + "," + place.lon.toFixed(3);
+  }
+
+  function updateShare() {
+    try { history.replaceState(null, "", "#" + place.lat.toFixed(3) + "," + place.lon.toFixed(3)); } catch (e) {}
+    var text = "תחזית שעתית וצפי שיטפונות: " + shareUrl();
+    document.getElementById("wa").href = "https://wa.me/?text=" + encodeURIComponent(text);
+  }
+
+  function share() {
+    var btn = document.getElementById("share"), url = shareUrl();
+    var done = function (msg) {
+      btn.textContent = msg;
+      setTimeout(function () { btn.textContent = "שתף"; }, 2500);
+    };
+    if (navigator.share) {
+      navigator.share({ title: document.title, text: "תחזית שעתית וצפי שיטפונות", url: url })
+        .catch(function () {});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () { done("הקישור הועתק"); },
+        function () { done("ההעתקה נכשלה"); });
+    } else {
+      done("ההעתקה לא נתמכת");
+    }
+  }
+  var map = null, marker = null, requestId = 0;
+
+  function apiUrl() {
+    return "https://api.open-meteo.com/v1/forecast?latitude=" + place.lat.toFixed(3) +
+      "&longitude=" + place.lon.toFixed(3) +
+      "&hourly=temperature_2m,precipitation,precipitation_probability,rain,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code" +
+      "&timezone=Asia%2FJerusalem&forecast_days=3";
+  }
+
+  function distanceKm(aLat, aLon, bLat, bLon) {
+    var rad = Math.PI / 180;
+    var dLat = (bLat - aLat) * rad, dLon = (bLon - aLon) * rad;
+    var x = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+  }
+
+  function nearest() {
+    var best = null, bestKm = Infinity;
+    PRESETS.forEach(function (p) {
+      var km = distanceKm(place.lat, place.lon, p.lat, p.lon);
+      if (km < bestKm) { bestKm = km; best = p; }
+    });
+    return { preset: best, km: bestKm };
+  }
+
+  function renderPlace() {
+    var n = nearest();
+    var label = n.km < 2 ? n.preset.name : 'כ-' + Math.round(n.km) + ' ק"מ מ' + n.preset.name;
+    document.getElementById("place").textContent =
+      label + " · " + place.lat.toFixed(3) + "°N " + place.lon.toFixed(3) + "°E";
+    updateShare();
+    var box = document.getElementById("presets");
+    box.textContent = "";
+    PRESETS.forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = p.name;
+      b.setAttribute("aria-pressed", (n.km < 2 && n.preset === p) ? "true" : "false");
+      b.addEventListener("click", function () { choose(p.lat, p.lon, true); });
+      box.appendChild(b);
+    });
+  }
+
+  function choose(lat, lon, recenter) {
+    if (lat < BOUNDS.south || lat > BOUNDS.north || lon < BOUNDS.west || lon > BOUNDS.east) {
+      document.getElementById("map-msg").textContent = "הנקודה מחוץ לתחום המפה של ישראל. בחר נקודה בתוך התחום.";
+      return;
+    }
+    document.getElementById("map-msg").textContent = "לחץ על המפה כדי לבחור מיקום, או בחר מקום מהרשימה.";
+    place = { lat: lat, lon: lon };
+    if (marker) marker.setLatLng([lat, lon]);
+    if (map && recenter) map.setView([lat, lon], Math.max(map.getZoom(), 10));
+    renderPlace();
+    load();
+  }
+
+  function initMap() {
+    if (typeof L === "undefined") {
+      document.getElementById("map").hidden = true;
+      document.getElementById("map-msg").textContent = "המפה לא נטענה (אין חיבור לאינטרנט?). אפשר לבחור מקום מהרשימה.";
+      return;
+    }
+    var bounds = L.latLngBounds([BOUNDS.south, BOUNDS.west], [BOUNDS.north, BOUNDS.east]);
+    map = L.map("map", { maxBounds: bounds.pad(0.2), minZoom: 7, maxZoom: 15 });
+    map.attributionControl.setPrefix(false);
+    var osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap"
+    }).addTo(map);
+    var swapped = false;
+    osm.on("tileerror", function () {
+      if (swapped) return;
+      swapped = true;
+      map.removeLayer(osm);
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "© Esri"
+      }).addTo(map);
+    });
+    map.setView([place.lat, place.lon], 9);
+    marker = L.circleMarker([place.lat, place.lon], {
+      radius: 9, color: "#7a4300", weight: 2, fillColor: "#f0a93b", fillOpacity: 0.9
+    }).addTo(map);
+    map.on("click", function (e) { choose(e.latlng.lat, e.latlng.lng, false); });
+  }
+
+  var TREK_START = 14, TREK_END = 21;
+  var DAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+  var CODES = {
+    0: "בהיר", 1: "בהיר ברובו", 2: "מעונן חלקית", 3: "מעונן",
+    45: "ערפל", 48: "ערפל קפוא",
+    51: "טפטוף קל", 53: "טפטוף", 55: "טפטוף חזק",
+    56: "טפטוף קפוא", 57: "טפטוף קפוא חזק",
+    61: "גשם קל", 63: "גשם", 65: "גשם חזק",
+    66: "גשם קפוא", 67: "גשם קפוא חזק",
+    71: "שלג קל", 73: "שלג", 75: "שלג כבד", 77: "גרגרי שלג",
+    80: "ממטרים קלים", 81: "ממטרים", 82: "ממטרים עזים",
+    85: "ממטרי שלג", 86: "ממטרי שלג כבדים",
+    95: "סופת רעמים", 96: "סופת רעמים עם ברד", 99: "סופת רעמים עם ברד כבד"
+  };
+
+  var days = [];      // [{date:"2026-12-17", hours:[{h, temp, rain, prob, wind, code}]}]
+  var selected = 0;
+
+  var el = function (id) { return document.getElementById(id); };
+
+  function nowInJerusalem() {
+    try {
+      var parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", hour12: false
+      }).formatToParts(new Date());
+      var o = {};
+      parts.forEach(function (p) { o[p.type] = p.value; });
+      return { date: o.year + "-" + o.month + "-" + o.day, hour: parseInt(o.hour, 10) % 24 };
+    } catch (e) {
+      return { date: "", hour: -1 };
+    }
+  }
+
+  function dayLabel(dateStr) {
+    var p = dateStr.split("-");
+    var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    return "יום " + DAYS[d.getUTCDay()] + " " + (+p[2]) + "." + (+p[1]);
+  }
+
+  function num(v, digits) {
+    return (typeof v === "number" && isFinite(v)) ? v.toFixed(digits) : "–";
+  }
+
+  function parse(data) {
+    var h = data.hourly, map = {}, order = [];
+    for (var i = 0; i < h.time.length; i++) {
+      var date = h.time[i].slice(0, 10);
+      if (!map[date]) { map[date] = []; order.push(date); }
+      map[date].push({
+        h: parseInt(h.time[i].slice(11, 13), 10),
+        temp: h.temperature_2m[i],
+        rain: h.precipitation[i] || 0,
+        prob: h.precipitation_probability[i],
+        wind: h.wind_speed_10m[i],
+        gust: h.wind_gusts_10m ? h.wind_gusts_10m[i] : null,
+        dir: h.wind_direction_10m ? h.wind_direction_10m[i] : null,
+        code: h.weather_code[i]
+      });
+    }
+    return order.map(function (d) { return { date: d, hours: map[d] }; });
+  }
+
+  function renderTabs() {
+    var box = el("tabs");
+    box.textContent = "";
+    days.forEach(function (d, i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", i === selected ? "true" : "false");
+      b.textContent = dayLabel(d.date);
+      b.addEventListener("click", function () { selected = i; renderAll(); });
+      box.appendChild(b);
+    });
+  }
+
+  var DIRS = ["צפונית", "צפון-מזרחית", "מזרחית", "דרום-מזרחית", "דרומית", "דרום-מערבית", "מערבית", "צפון-מערבית"];
+  function windDir(deg) {
+    if (typeof deg !== "number" || !isFinite(deg)) return "";
+    return " " + DIRS[Math.round(deg / 45) % 8];
+  }
+
+  function td(text) {
+    var c = document.createElement("td");
+    c.textContent = text;
+    return c;
+  }
+
+  function renderRows() {
+    var body = el("rows");
+    body.textContent = "";
+    var day = days[selected];
+    var now = nowInJerusalem();
+    day.hours.forEach(function (r) {
+      var tr = document.createElement("tr");
+      if (r.h >= TREK_START && r.h <= TREK_END) tr.className = "trek";
+      if (day.date === now.date && r.h === now.hour) tr.className += " now";
+
+      tr.appendChild(td((r.h < 10 ? "0" : "") + r.h + ":00"));
+      tr.appendChild(td(CODES[r.code] || "–"));
+      tr.appendChild(td(num(r.temp, 1) + "°"));
+
+      var rainTd = document.createElement("td");
+      var cell = document.createElement("div");
+      cell.className = "rain-cell";
+      var track = document.createElement("div");
+      track.className = "bar-track";
+      var bar = document.createElement("div");
+      bar.className = "bar";
+      bar.style.width = Math.min(100, (r.rain / 5) * 100) + "%";
+      track.appendChild(bar);
+      var txt = document.createElement("span");
+      txt.textContent = num(r.rain, 1) + ' מ"מ';
+      cell.appendChild(track);
+      cell.appendChild(txt);
+      rainTd.appendChild(cell);
+      tr.appendChild(rainTd);
+
+      tr.appendChild(td(typeof r.prob === "number" ? r.prob + "%" : "–"));
+      tr.appendChild(td(num(r.wind, 0) + ' קמ"ש' + windDir(r.dir)));
+      tr.appendChild(td(num(r.gust, 0) + ' קמ"ש'));
+      body.appendChild(tr);
+    });
+  }
+
+  function setValue(id, main, unit) {
+    var box = el(id);
+    box.textContent = main + " ";
+    if (unit) {
+      var s = document.createElement("small");
+      s.textContent = unit;
+      box.appendChild(s);
+    }
+  }
+
+  function renderSummary() {
+    var day = days[selected];
+    var trek = day.hours.filter(function (r) { return r.h >= TREK_START && r.h <= TREK_END; });
+    var before = day.hours.filter(function (r) { return r.h < TREK_START; });
+    var sum = function (a, k) { return a.reduce(function (s, r) { return s + (r[k] || 0); }, 0); };
+    var max = function (a, k) { return a.reduce(function (m, r) { return Math.max(m, r[k] || 0); }, 0); };
+    var min = function (a, k) { return a.reduce(function (m, r) { return Math.min(m, r[k]); }, Infinity); };
+
+    el("sum-title").textContent = dayLabel(day.date) + " · אחר הצהריים והערב, 14:00–21:00";
+
+    var rain = sum(trek, "rain"), prob = max(trek, "prob"), wind = max(trek, "wind");
+    var rainBefore = sum(before, "rain");
+    var storm = trek.some(function (r) { return r.code >= 95; });
+
+    setValue("t-rain", num(rain, 1), 'מ"מ');
+    setValue("t-prob", String(prob), "%");
+    setValue("t-wind", num(wind, 0), 'קמ"ש');
+    setValue("t-temp", "⁦" + num(min(trek, "temp"), 0) + "°–" + num(max(trek, "temp"), 0) + "°⁩", "");
+    setValue("t-before", num(rainBefore, 1), 'מ"מ');
+
+    var chip = el("verdict"), notes = [];
+    if (storm || rain >= 2 || prob >= 60) {
+      chip.className = "chip bad";
+      chip.textContent = storm ? "סופת רעמים בערב" : "ערב גשום";
+      notes.push("צפוי גשם בשעות האלה: שבילים וירידות יהיו חלקים.");
+    } else if (rain > 0 || prob >= 25) {
+      chip.className = "chip warn";
+      chip.textContent = "ייתכן טפטוף בערב";
+      notes.push("ייתכן גשם קל בשעות האלה. כדאי להצטייד במעיל גשם.");
+    } else {
+      chip.className = "chip good";
+      chip.textContent = "ערב יבש";
+      notes.push("לפי המודל לא צפוי גשם בשעות האלה.");
+    }
+    if (wind >= 30) notes.push('רוח חזקה, עד ' + num(wind, 0) + ' קמ"ש.');
+    if (rainBefore >= 3) {
+      notes.push('ירדו או צפויים ' + num(rainBefore, 1) + ' מ"מ עד 14:00: הקרקע רטובה וייתכנו זרימות בנחלים.');
+    }
+    notes.push("המודל הוא לנקודה אחת. לפני ירידה לנחל יש לבדוק אזהרות שיטפונות במוקד רט\"ג ‎*3639.");
+
+    var list = el("notes");
+    list.textContent = "";
+    notes.forEach(function (n) {
+      var li = document.createElement("li");
+      li.textContent = n;
+      list.appendChild(li);
+    });
+  }
+
+  var flood = null;   // null = טוען, {error:true} = נכשל, {byDate:{...}} = נתונים
+
+  function ringCoords() {
+    var lats = [place.lat], lons = [place.lon], km = 20;
+    for (var i = 0; i < 8; i++) {
+      var a = i * Math.PI / 4;
+      lats.push(place.lat + (km / 111) * Math.cos(a));
+      lons.push(place.lon + (km / (111 * Math.cos(place.lat * Math.PI / 180))) * Math.sin(a));
+    }
+    var f = function (v) { return v.toFixed(3); };
+    return { lats: lats.map(f).join(","), lons: lons.map(f).join(",") };
+  }
+
+  function loadFlood(myId) {
+    var c = ringCoords();
+    var rainUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + c.lats + "&longitude=" + c.lons +
+      "&daily=precipitation_sum&timezone=Asia%2FJerusalem&forecast_days=3";
+    var qUrl = "https://flood-api.open-meteo.com/v1/flood?latitude=" + place.lat.toFixed(3) +
+      "&longitude=" + place.lon.toFixed(3) + "&daily=river_discharge_max&forecast_days=3";
+    var json = function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    };
+    Promise.all([
+      fetch(rainUrl, { cache: "no-store" }).then(json),
+      fetch(qUrl, { cache: "no-store" }).then(json).catch(function () { return null; })
+    ]).then(function (res) {
+      if (myId !== requestId) return;
+      var arr = Array.isArray(res[0]) ? res[0] : [res[0]];
+      var byDate = {};
+      arr[0].daily.time.forEach(function (d, i) {
+        var m = 0;
+        arr.forEach(function (loc) {
+          var v = loc.daily && loc.daily.precipitation_sum ? loc.daily.precipitation_sum[i] : 0;
+          if (typeof v === "number" && v > m) m = v;
+        });
+        byDate[d] = { area: m, q: null };
+      });
+      if (res[1] && res[1].daily && res[1].daily.time) {
+        res[1].daily.time.forEach(function (d, i) {
+          if (byDate[d]) byDate[d].q = res[1].daily.river_discharge_max[i];
+        });
+      }
+      flood = { byDate: byDate };
+      renderFlood();
+    }).catch(function () {
+      if (myId !== requestId) return;
+      flood = { error: true };
+      renderFlood();
+    });
+  }
+
+  function renderFlood() {
+    if (!days.length) return;
+    var day = days[selected];
+    var point = day.hours.reduce(function (s, r) { return s + (r.rain || 0); }, 0);
+    var peak = day.hours.reduce(function (m, r) { return Math.max(m, r.rain || 0); }, 0);
+    var storm = day.hours.some(function (r) { return r.code >= 95; });
+    var f = (flood && flood.byDate) ? flood.byDate[day.date] : null;
+    var area = f ? Math.max(f.area, point) : null;
+    var q = f ? f.q : null;
+
+    el("flood-title").textContent = "צפי שיטפונות · " + dayLabel(day.date);
+    setValue("f-point", num(point, 1), 'מ"מ');
+    setValue("f-peak", num(peak, 1), 'מ"מ');
+    setValue("f-area", area === null ? "–" : num(area, 1), area === null ? "" : 'מ"מ');
+    setValue("f-q", typeof q === "number" ? num(q, 2) : "–", typeof q === "number" ? "מ״ק/שנ׳" : "");
+
+    var chip = el("flood-chip"), notes = [];
+    var worst = Math.max(point, area || 0);
+    var qv = typeof q === "number" ? q : 0;
+    if (flood === null) {
+      chip.className = "chip warn";
+      chip.textContent = "טוען…";
+    } else if (worst >= 20 || peak >= 8 || qv >= 10 || storm) {
+      chip.className = "chip bad";
+      chip.textContent = "סיכון גבוה";
+      notes.push("צפוי גשם משמעותי באזור. לא להיכנס לאפיקי נחלים ולא לחצות זרימות.");
+    } else if (worst >= 5 || peak >= 3 || qv >= 1) {
+      chip.className = "chip warn";
+      chip.textContent = "סיכון בינוני";
+      notes.push("כמות הגשם באזור יכולה להספיק לזרימה בנחלים, בעיקר במדבר. לבדוק אזהרות רשמיות לפני יציאה.");
+    } else {
+      chip.className = "chip good";
+      chip.textContent = "סיכון נמוך";
+      notes.push("לפי המודל לא צפוי באזור גשם שמספיק לשיטפון.");
+    }
+    if (flood && flood.error) notes.push("לא הצלחתי לטעון את נתוני הגשם באזור, ולכן ההערכה מבוססת על הנקודה בלבד.");
+    notes.push("זו הערכה שלי לפי מודל גשם, ולא אזהרה רשמית. נחל יכול לזרום גם מגשם שירד רחוק במעלה שלו.");
+    notes.push("ספיקת הנחל מגיעה ממודל עולמי גס ואינה אמינה לנחלים קטנים.");
+    notes.push("אזהרות רט\"ג והשירות המטאורולוגי אינן נמשכות אוטומטית. יש לבדוק אותן בקישורים שלמטה.");
+
+    var list = el("flood-notes");
+    list.textContent = "";
+    notes.forEach(function (n) {
+      var li = document.createElement("li");
+      li.textContent = n;
+      list.appendChild(li);
+    });
+  }
+
+  function renderAll() {
+    renderTabs();
+    renderRows();
+    renderSummary();
+    renderFlood();
+  }
+
+  function load() {
+    var btn = el("refresh"), err = el("error");
+    var myId = ++requestId;
+    btn.disabled = true;
+    btn.textContent = "טוען…";
+    err.hidden = true;
+    flood = null;
+    fetch(apiUrl(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("השרת החזיר שגיאה " + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (myId !== requestId) return;
+        if (!data.hourly || !data.hourly.time) throw new Error("התשובה מהשרת חסרה נתונים שעתיים");
+        var keepDate = days[selected] ? days[selected].date : null;
+        days = parse(data);
+        var idx = -1;
+        if (keepDate) {
+          days.forEach(function (d, i) { if (d.date === keepDate) idx = i; });
+        }
+        selected = idx >= 0 ? idx : 0;
+        renderAll();
+        loadFlood(myId);
+        var t = new Date();
+        el("status").textContent = "עודכן ב-" + t.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }) +
+          " · נקודת המודל: " + num(data.latitude, 3) + "°, " + num(data.longitude, 3) + "°, גובה " + num(data.elevation, 0) + " מ׳";
+      })
+      .catch(function (e) {
+        if (myId !== requestId) return;
+        err.hidden = false;
+        err.textContent = "לא הצלחתי לטעון את התחזית (" + e.message + "). בדוק את החיבור לאינטרנט ולחץ על ״רענן תחזית״.";
+        if (!days.length) {
+          el("verdict").className = "chip warn";
+          el("verdict").textContent = "אין נתונים";
+          el("rows").textContent = "";
+        }
+      })
+      .then(function () {
+        if (myId !== requestId) return;
+        btn.disabled = false;
+        btn.textContent = "רענן תחזית";
+      });
+  }
+
+  el("refresh").addEventListener("click", load);
+  el("share").addEventListener("click", share);
+  renderPlace();
+  initMap();
+  load();
+})();
+</script>
+</body>
+</html>
