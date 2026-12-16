@@ -451,11 +451,24 @@ footer a { color: var(--accent); }
       return;
     }
     setMsg("מאתר את המיקום שלך…");
-    navigator.geolocation.getCurrentPosition(function (pos) {
-      choose(pos.coords.latitude, pos.coords.longitude, true);
-    }, function () {
-      setMsg("לא הצלחתי לקבל מיקום. אשר גישה למיקום בדפדפן ונסה שוב, או בחר נקודה במפה.");
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    var ok = function (pos) { choose(pos.coords.latitude, pos.coords.longitude, true); };
+    var fail = function (err) {
+      if (err && err.code === 1) {
+        setMsg("הגישה למיקום חסומה. באייפון: הגדרות ← פרטיות ואבטחה ← שירותי מיקום ← אתרי Safari ← ״בעת שימוש ביישום״, ואז לרענן את הדף וללחוץ ״אפשר״.");
+      } else if (err && err.code === 3) {
+        setMsg("איתור המיקום לקח יותר מדי זמן. נסה שוב במקום פתוח, או בחר נקודה במפה.");
+      } else {
+        setMsg("המכשיר לא הצליח לקבוע מיקום. ודא ששירותי המיקום דלוקים ונסה שוב, או בחר נקודה במפה.");
+      }
+    };
+    navigator.geolocation.getCurrentPosition(ok, function (err) {
+      if (err && err.code === 3) {
+        // ניסיון שני בדיוק נמוך, שמצליח גם בתוך מבנה
+        navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+      } else {
+        fail(err);
+      }
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
   }
 
   function gpxPoints(xmlText) {
