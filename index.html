@@ -245,6 +245,7 @@ footer a { color: var(--accent); }
       <button id="locate" type="button">המיקום שלי (GPS)</button>
       <input id="gpx" class="file-hidden" type="file" accept=".gpx,application/gpx+xml,text/xml">
       <label class="btn" for="gpx">טען מסלול GPX</label>
+      <button id="clear-track" type="button" hidden>מחק מסלול</button>
     </div>
     <div id="map" dir="ltr"></div>
     <div class="presets" id="presets" aria-label="מקומות מוכנים"></div>
@@ -489,11 +490,19 @@ footer a { color: var(--accent); }
         if (track) map.removeLayer(track);
         track = L.polyline(pts, { color: "#b5670a", weight: 4 }).addTo(map);
         map.fitBounds(track.getBounds().pad(0.15));
+        document.getElementById("clear-track").hidden = false;
       }
       choose(mid[0], mid[1], false);
       setMsg("נטען מסלול עם " + pts.length + " נקודות. התחזית מוצגת לאמצע המסלול; לחץ על המפה כדי לבחור נקודה אחרת לאורכו.");
     };
     reader.readAsText(file);
+  }
+
+  function clearTrack() {
+    if (map && track) map.removeLayer(track);
+    track = null;
+    document.getElementById("clear-track").hidden = true;
+    setMsg("המסלול נמחק. התחזית נשארת על הנקודה האחרונה שנבחרה.");
   }
 
   function initMap() {
@@ -873,6 +882,7 @@ footer a { color: var(--accent); }
   el("view-hourly").addEventListener("click", function () { showView("hourly"); });
   el("share").addEventListener("click", share);
   el("locate").addEventListener("click", locate);
+  el("clear-track").addEventListener("click", clearTrack);
   el("gpx").addEventListener("change", function () { loadGpx(this.files && this.files[0]); this.value = ""; });
   renderPlace();
   initMap();
